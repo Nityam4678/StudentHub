@@ -1,0 +1,23 @@
+{
+  "name": "studenthub-student-api",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Student Management REST API",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "mongoose": "^9.13.7"
+  },
+  "devDependencies": {
+    "supertest": "^7.0.0"
+  }
+}

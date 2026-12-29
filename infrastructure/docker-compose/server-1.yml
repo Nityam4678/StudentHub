@@ -1,0 +1,31 @@
+name: studenthub-server-1
+
+services:
+  student-api:
+    build:
+      context: ../../apps/student-api
+    environment:
+      PORT: 3000
+      MONGODB_URI: mongodb://student-mongodb:27017/studenthub_students
+    ports:
+      - "${STUDENT_API_PORT:-3001}:3000"
+    depends_on:
+      student-mongodb:
+        condition: service_healthy
+    restart: unless-stopped
+
+  student-mongodb:
+    image: mongo:7
+    ports:
+      - "${STUDENT_MONGODB_PORT:-27017}:27017"
+    volumes:
+      - student-mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  student-mongo-data:

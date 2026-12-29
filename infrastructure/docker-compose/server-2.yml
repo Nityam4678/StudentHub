@@ -1,0 +1,31 @@
+name: studenthub-server-2
+
+services:
+  task-api:
+    build:
+      context: ../../apps/task-api
+    environment:
+      PORT: 3000
+      MONGODB_URI: mongodb://task-mongodb:27017/studenthub_tasks
+    ports:
+      - "${TASK_API_PORT:-3002}:3000"
+    depends_on:
+      task-mongodb:
+        condition: service_healthy
+    restart: unless-stopped
+
+  task-mongodb:
+    image: mongo:7
+    ports:
+      - "${TASK_MONGODB_PORT:-27018}:27017"
+    volumes:
+      - task-mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  task-mongo-data:
