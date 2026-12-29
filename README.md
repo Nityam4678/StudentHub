@@ -34,7 +34,13 @@ StudentHub/
 │       ├── server-2.yml
 │       └── server-2.env.example
 ├── docs/
-│   └── aws-ec2-deployment.md
+│   ├── aws-ec2-deployment.md
+│   └── github-actions-cicd.md
+├── scripts/
+│   └── deploy-ghcr-image.sh
+├── .github/
+│   └── workflows/
+│       └── deploy.yml
 ├── .gitignore
 └── README.md
 ```
@@ -59,6 +65,11 @@ installation, source transfer, per-instance deployment commands, health
 checks, and optional DNS/HTTPS guidance are in
 [docs/aws-ec2-deployment.md](./docs/aws-ec2-deployment.md). The guide does not
 create AWS resources; review your approved sandbox and costs before launch.
+
+The [GitHub Actions workflow](./.github/workflows/deploy.yml) tests both APIs,
+publishes separate SHA-tagged GHCR images, and deploys only the changed app.
+See [docs/github-actions-cicd.md](./docs/github-actions-cicd.md) for required
+repository secrets, rollout behavior, and independent rollback commands.
 
 ## Run locally with Node.js
 
@@ -114,4 +125,6 @@ npm test
 
 Run the same commands from `apps\task-api` to test the Task API.
 
-No frontend, AWS resources, or CI/CD pipeline is included.
+No frontend or AWS resources are provisioned by this repository. CI/CD
+deployment requires the manual EC2 setup and repository secrets documented
+above.

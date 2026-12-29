@@ -2,6 +2,7 @@ name: studenthub-server-2
 
 services:
   task-api:
+    image: ${TASK_API_IMAGE:-studenthub-task-api:local}
     build:
       context: ../../apps/task-api
     env_file:

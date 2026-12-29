@@ -1,0 +1,297 @@
+name: Test, publish, and deploy APIs
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "apps/student-api/**"
+      - "apps/task-api/**"
+      - "scripts/deploy-ghcr-image.sh"
+      - ".github/workflows/deploy.yml"
+  pull_request:
+    paths:
+      - "apps/student-api/**"
+      - "apps/task-api/**"
+      - "scripts/deploy-ghcr-image.sh"
+      - ".github/workflows/deploy.yml"
+  workflow_dispatch:
+    inputs:
+      application:
+        description: Application to build and deploy
+        type: choice
+        required: true
+        default: student
+        options:
+          - student
+          - task
+          - both
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: studenthub-ec2-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      student: ${{ steps.manual.outputs.student || steps.filter.outputs.student || 'false' }}
+      task: ${{ steps.manual.outputs.task || steps.filter.outputs.task || 'false' }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Select manually requested application
+        id: manual
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          APPLICATION: ${{ inputs.application }}
+        run: |
+          case "$APPLICATION" in
+            student)
+              echo "student=true" >> "$GITHUB_OUTPUT"
+              echo "task=false" >> "$GITHUB_OUTPUT"
+              ;;
+            task)
+              echo "student=false" >> "$GITHUB_OUTPUT"
+              echo "task=true" >> "$GITHUB_OUTPUT"
+              ;;
+            both)
+              echo "student=true" >> "$GITHUB_OUTPUT"
+              echo "task=true" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "Unexpected application selection" >&2
+              exit 1
+              ;;
+          esac
+
+      - name: Detect changed application paths
+        id: filter
+        if: github.event_name != 'workflow_dispatch'
+        uses: dorny/paths-filter@v4
+        with:
+          filters: |
+            student:
+              - 'apps/student-api/**'
+            task:
+              - 'apps/task-api/**'
+
+  student-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/student-api/package-lock.json
+
+      - name: Install Student API dependencies
+        working-directory: apps/student-api
+        run: npm ci
+
+      - name: Test Student API
+        working-directory: apps/student-api
+        run: npm test
+
+  task-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/task-api/package-lock.json
+
+      - name: Install Task API dependencies
+        working-directory: apps/task-api
+        run: npm ci
+
+      - name: Test Task API
+        working-directory: apps/task-api
+        run: npm test
+
+  deployment-script-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Check deployment script syntax
+        run: bash -n scripts/deploy-ghcr-image.sh
+
+  student-image:
+    needs: [changes, student-test, deployment-script-test]
+    if: needs.student-test.result == 'success' && needs.changes.outputs.student == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.image.outputs.ref }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Set versioned image reference
+        id: image
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          repo="${GITHUB_REPOSITORY#*/}"
+          repo="${repo,,}"
+          echo "ref=ghcr.io/${owner}/${repo}-student-api:sha-${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push Student API image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./apps/student-api
+          push: true
+          tags: ${{ steps.image.outputs.ref }}
+          cache-from: type=gha,scope=student-api
+          cache-to: type=gha,mode=max,scope=student-api
+
+  task-image:
+    needs: [changes, task-test, deployment-script-test]
+    if: needs.task-test.result == 'success' && needs.changes.outputs.task == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.image.outputs.ref }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Set versioned image reference
+        id: image
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          repo="${GITHUB_REPOSITORY#*/}"
+          repo="${repo,,}"
+          echo "ref=ghcr.io/${owner}/${repo}-task-api:sha-${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push Task API image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./apps/task-api
+          push: true
+          tags: ${{ steps.image.outputs.ref }}
+          cache-from: type=gha,scope=task-api
+          cache-to: type=gha,mode=max,scope=task-api
+
+  deploy-student:
+    needs: student-image
+    if: needs.student-image.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Prepare SSH connection
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.EC2_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.EC2_SSH_KNOWN_HOSTS }}
+        run: |
+          test -n "$SSH_PRIVATE_KEY" || { echo "EC2_SSH_PRIVATE_KEY is required" >&2; exit 1; }
+          test -n "$SSH_KNOWN_HOSTS" || { echo "EC2_SSH_KNOWN_HOSTS is required" >&2; exit 1; }
+          install -m 700 -d "$HOME/.ssh"
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$HOME/.ssh/studenthub-ec2"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/studenthub-ec2" "$HOME/.ssh/known_hosts"
+
+      - name: Copy rollout script to Server 1
+        env:
+          EC2_HOST: ${{ secrets.EC2_SERVER_1_HOST }}
+          SSH_USER: ${{ secrets.EC2_SSH_USER }}
+        run: |
+          test -n "$EC2_HOST" || { echo "EC2_SERVER_1_HOST is required" >&2; exit 1; }
+          test -n "$SSH_USER" || { echo "EC2_SSH_USER is required" >&2; exit 1; }
+          ssh -i "$HOME/.ssh/studenthub-ec2" -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            "$SSH_USER@$EC2_HOST" "mkdir -p studenthub/scripts"
+          scp -i "$HOME/.ssh/studenthub-ec2" -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            scripts/deploy-ghcr-image.sh "$SSH_USER@$EC2_HOST:studenthub/scripts/"
+
+      - name: Deploy and verify Student API
+        env:
+          EC2_HOST: ${{ secrets.EC2_SERVER_1_HOST }}
+          SSH_USER: ${{ secrets.EC2_SSH_USER }}
+          GHCR_PULL_USERNAME: ${{ secrets.GHCR_PULL_USERNAME }}
+          GHCR_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
+          IMAGE_REF: ${{ needs.student-image.outputs.image }}
+        run: |
+          test -n "$GHCR_PULL_USERNAME" || { echo "GHCR_PULL_USERNAME is required" >&2; exit 1; }
+          test -n "$GHCR_PULL_TOKEN" || { echo "GHCR_PULL_TOKEN is required" >&2; exit 1; }
+          printf -v remote_command 'bash ~/studenthub/scripts/deploy-ghcr-image.sh %q %q %q %q' \
+            student deploy "$IMAGE_REF" "$GHCR_PULL_USERNAME"
+          printf '%s\n' "$GHCR_PULL_TOKEN" | ssh -i "$HOME/.ssh/studenthub-ec2" \
+            -o BatchMode=yes -o StrictHostKeyChecking=yes "$SSH_USER@$EC2_HOST" "$remote_command"
+
+  deploy-task:
+    needs: task-image
+    if: needs.task-image.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Prepare SSH connection
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.EC2_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.EC2_SSH_KNOWN_HOSTS }}
+        run: |
+          test -n "$SSH_PRIVATE_KEY" || { echo "EC2_SSH_PRIVATE_KEY is required" >&2; exit 1; }
+          test -n "$SSH_KNOWN_HOSTS" || { echo "EC2_SSH_KNOWN_HOSTS is required" >&2; exit 1; }
+          install -m 700 -d "$HOME/.ssh"
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$HOME/.ssh/studenthub-ec2"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/studenthub-ec2" "$HOME/.ssh/known_hosts"
+
+      - name: Copy rollout script to Server 2
+        env:
+          EC2_HOST: ${{ secrets.EC2_SERVER_2_HOST }}
+          SSH_USER: ${{ secrets.EC2_SSH_USER }}
+        run: |
+          test -n "$EC2_HOST" || { echo "EC2_SERVER_2_HOST is required" >&2; exit 1; }
+          test -n "$SSH_USER" || { echo "EC2_SSH_USER is required" >&2; exit 1; }
+          ssh -i "$HOME/.ssh/studenthub-ec2" -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            "$SSH_USER@$EC2_HOST" "mkdir -p studenthub/scripts"
+          scp -i "$HOME/.ssh/studenthub-ec2" -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            scripts/deploy-ghcr-image.sh "$SSH_USER@$EC2_HOST:studenthub/scripts/"
+
+      - name: Deploy and verify Task API
+        env:
+          EC2_HOST: ${{ secrets.EC2_SERVER_2_HOST }}
+          SSH_USER: ${{ secrets.EC2_SSH_USER }}
+          GHCR_PULL_USERNAME: ${{ secrets.GHCR_PULL_USERNAME }}
+          GHCR_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
+          IMAGE_REF: ${{ needs.task-image.outputs.image }}
+        run: |
+          test -n "$GHCR_PULL_USERNAME" || { echo "GHCR_PULL_USERNAME is required" >&2; exit 1; }
+          test -n "$GHCR_PULL_TOKEN" || { echo "GHCR_PULL_TOKEN is required" >&2; exit 1; }
+          printf -v remote_command 'bash ~/studenthub/scripts/deploy-ghcr-image.sh %q %q %q %q' \
+            task deploy "$IMAGE_REF" "$GHCR_PULL_USERNAME"
+          printf '%s\n' "$GHCR_PULL_TOKEN" | ssh -i "$HOME/.ssh/studenthub-ec2" \
+            -o BatchMode=yes -o StrictHostKeyChecking=yes "$SSH_USER@$EC2_HOST" "$remote_command"

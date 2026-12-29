@@ -2,6 +2,7 @@ name: studenthub-server-1
 
 services:
   student-api:
+    image: ${STUDENT_API_IMAGE:-studenthub-student-api:local}
     build:
       context: ../../apps/student-api
     env_file:
