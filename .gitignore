@@ -1,5 +1,11 @@
 node_modules/
 .env
 apps/*/.env
+infrastructure/docker-compose/*.env
+*.pem
+*.ppk
+*.key
+.ssh/
+.aws/
 npm-debug.log*
 .DS_Store

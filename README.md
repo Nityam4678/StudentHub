@@ -33,6 +33,8 @@ StudentHub/
 │       ├── server-1.env.example
 │       ├── server-2.yml
 │       └── server-2.env.example
+├── docs/
+│   └── aws-ec2-deployment.md
 ├── .gitignore
 └── README.md
 ```
@@ -46,80 +48,17 @@ in-memory model; no MongoDB is needed to run tests. The Dockerfile and
 `.dockerignore` define that app's container, while the package files hold its
 own dependencies and reproducible lockfile.
 
-`server-1.yml` runs the Student API, its MongoDB, and Nginx. Nginx is the only
-published entry point for that stack. `server-2.yml` runs the Task API and its
-own MongoDB; only the Task API port is published. Each database uses a named
-volume and a private Docker network, with no published MongoDB port. Either
-Compose stack can run independently on a different Linux host.
+`server-1.yml` runs the Student API, its MongoDB, and Nginx. Nginx publishes
+the public entry point and forwards `/students` to Server 1's API and `/tasks`
+to Server 2's private IP. `server-2.yml` binds the Task API only to Server 2's
+private IP. Both MongoDB containers use named volumes on internal Docker
+networks and have no published ports.
 
-## Deploy either stack
-
-Copy the project (or the required app and infrastructure directories) to each
-Linux host with Docker Engine and the Docker Compose plugin installed. From the
-project root on **Server 1**, prepare its app and host-port environment files:
-
-```sh
-cp apps/student-api/.env.example apps/student-api/.env
-cp infrastructure/docker-compose/server-1.env.example infrastructure/docker-compose/server-1.env
-```
-
-Server 1 commands:
-
-```sh
-docker compose --env-file infrastructure/docker-compose/server-1.env -f infrastructure/docker-compose/server-1.yml build
-docker compose --env-file infrastructure/docker-compose/server-1.env -f infrastructure/docker-compose/server-1.yml up -d
-docker compose --env-file infrastructure/docker-compose/server-1.env -f infrastructure/docker-compose/server-1.yml ps
-docker compose --env-file infrastructure/docker-compose/server-1.env -f infrastructure/docker-compose/server-1.yml logs -f --tail=100
-curl -f http://localhost:80/health
-docker compose --env-file infrastructure/docker-compose/server-1.env -f infrastructure/docker-compose/server-1.yml stop
-```
-
-From the project root on **Server 2**, prepare its own files:
-
-```sh
-cp apps/task-api/.env.example apps/task-api/.env
-cp infrastructure/docker-compose/server-2.env.example infrastructure/docker-compose/server-2.env
-```
-
-Server 2 commands:
-
-```sh
-docker compose --env-file infrastructure/docker-compose/server-2.env -f infrastructure/docker-compose/server-2.yml build
-docker compose --env-file infrastructure/docker-compose/server-2.env -f infrastructure/docker-compose/server-2.yml up -d
-docker compose --env-file infrastructure/docker-compose/server-2.env -f infrastructure/docker-compose/server-2.yml ps
-docker compose --env-file infrastructure/docker-compose/server-2.env -f infrastructure/docker-compose/server-2.yml logs -f --tail=100
-curl -f http://localhost:3002/health
-docker compose --env-file infrastructure/docker-compose/server-2.env -f infrastructure/docker-compose/server-2.yml stop
-```
-
-The default public URLs are `http://<server-1-address>:80` for Student API
-(through Nginx) and `http://<server-2-address>:3002` for Task API. Change the
-published ports or bind addresses in the corresponding `.env` file. The
-application `.env` files provide local defaults; Compose overrides `PORT` and
-`MONGODB_URI` so each container connects to its own MongoDB over Docker DNS.
-MongoDB has no host port mapping in either stack.
-
-### Operations
-
-Use the matching Compose command above on the host you want to manage. For
-example, inspect a stack's containers and detailed API health:
-
-```sh
-docker compose --env-file infrastructure/docker-compose/server-1.env -f infrastructure/docker-compose/server-1.yml ps --all
-docker inspect "$(docker compose --env-file infrastructure/docker-compose/server-1.env -f infrastructure/docker-compose/server-1.yml ps -q student-api)"
-docker inspect --format '{{.Name}}: {{.State.Health.Status}}' "$(docker compose --env-file infrastructure/docker-compose/server-1.env -f infrastructure/docker-compose/server-1.yml ps -q student-mongodb)"
-docker stats $(docker compose --env-file infrastructure/docker-compose/server-1.env -f infrastructure/docker-compose/server-1.yml ps -q)
-```
-
-Use the Server 2 file names and `task-api` / `task-mongodb` service names to
-run the same inspection commands there. `docker compose stop` stops containers
-without removing them. `docker compose down` removes the containers and
-networks but keeps MongoDB data volumes; do not add `--volumes` unless you
-intend to delete that data.
-
-These files prepare Docker deployment only. They do not create EC2 instances,
-configure AWS security groups, or set up CI/CD. Restrict inbound ports in the
-cloud firewall when you configure AWS.
+The manual AWS console setup, scoped security-group rules, SSH, Docker
+installation, source transfer, per-instance deployment commands, health
+checks, and optional DNS/HTTPS guidance are in
+[docs/aws-ec2-deployment.md](./docs/aws-ec2-deployment.md). The guide does not
+create AWS resources; review your approved sandbox and costs before launch.
 
 ## Run locally with Node.js
 
@@ -145,11 +84,16 @@ and `data`):
 
 | Method | Student API | Task API |
 | --- | --- | --- |
-| GET | `/api/students` | `/api/tasks` |
-| GET | `/api/students/:id` | `/api/tasks/:id` |
-| POST | `/api/students` | `/api/tasks` |
-| PUT | `/api/students/:id` | `/api/tasks/:id` |
-| DELETE | `/api/students/:id` | `/api/tasks/:id` |
+| GET | `/students` | `/tasks` |
+| GET | `/students/:id` | `/tasks/:id` |
+| POST | `/students` | `/tasks` |
+| PUT | `/students/:id` | `/tasks/:id` |
+| DELETE | `/students/:id` | `/tasks/:id` |
+
+These are the public paths through Server 1's Nginx. The Express applications
+keep their internal routes at `/api/students` and `/api/tasks`; Nginx rewrites
+the public prefixes to those routes. `GET /health` checks Server 1's Student
+API; `GET /tasks/health` checks the Task API on Server 2 through Nginx.
 
 Students require `name`, `email`, and `course`; `age` is optional. Tasks require
 `title`; `description` is optional, `status` defaults to `todo` (allowed values:
