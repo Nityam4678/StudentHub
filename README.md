@@ -26,9 +26,13 @@ StudentHub/
 │   └── task-api/
 │       └── (same layout as student-api)
 ├── infrastructure/
+│   ├── nginx/
+│   │   └── nginx.conf
 │   └── docker-compose/
 │       ├── server-1.yml
-│       └── server-2.yml
+│       ├── server-1.env.example
+│       ├── server-2.yml
+│       └── server-2.env.example
 ├── .gitignore
 └── README.md
 ```
@@ -42,42 +46,87 @@ in-memory model; no MongoDB is needed to run tests. The Dockerfile and
 `.dockerignore` define that app's container, while the package files hold its
 own dependencies and reproducible lockfile.
 
-`server-1.yml` runs the Student API and its own MongoDB. `server-2.yml` runs
-the Task API and a different MongoDB with a separate volume. They can run
-independently or at the same time. These Compose stacks simulate two servers
-on one Docker host; they are not actual remote machines.
+`server-1.yml` runs the Student API, its MongoDB, and Nginx. Nginx is the only
+published entry point for that stack. `server-2.yml` runs the Task API and its
+own MongoDB; only the Task API port is published. Each database uses a named
+volume and a private Docker network, with no published MongoDB port. Either
+Compose stack can run independently on a different Linux host.
 
-## Run with Docker Compose
+## Deploy either stack
 
-From the project root, start either stack:
+Copy the project (or the required app and infrastructure directories) to each
+Linux host with Docker Engine and the Docker Compose plugin installed. From the
+project root on **Server 1**, prepare its app and host-port environment files:
 
-```powershell
-docker compose -f infrastructure\docker-compose\server-1.yml up --build
-docker compose -f infrastructure\docker-compose\server-2.yml up --build
+```sh
+cp apps/student-api/.env.example apps/student-api/.env
+cp infrastructure/docker-compose/server-1.env.example infrastructure/docker-compose/server-1.env
 ```
 
-To start both, run each command in a separate terminal. Stop a stack with
-`Ctrl+C`, then run the same command with `down` in another terminal if needed.
+Server 1 commands:
 
-| API | Base URL | Health check | MongoDB on host |
-| --- | --- | --- | --- |
-| Student API | `http://localhost:3001` | `GET /health` | `localhost:27017` |
-| Task API | `http://localhost:3002` | `GET /health` | `localhost:27018` |
+```sh
+docker compose --env-file infrastructure/docker-compose/server-1.env -f infrastructure/docker-compose/server-1.yml build
+docker compose --env-file infrastructure/docker-compose/server-1.env -f infrastructure/docker-compose/server-1.yml up -d
+docker compose --env-file infrastructure/docker-compose/server-1.env -f infrastructure/docker-compose/server-1.yml ps
+docker compose --env-file infrastructure/docker-compose/server-1.env -f infrastructure/docker-compose/server-1.yml logs -f --tail=100
+curl -f http://localhost:80/health
+docker compose --env-file infrastructure/docker-compose/server-1.env -f infrastructure/docker-compose/server-1.yml stop
+```
 
-Ports can be changed with `STUDENT_API_PORT`, `STUDENT_MONGODB_PORT`,
-`TASK_API_PORT`, and `TASK_MONGODB_PORT` environment variables.
+From the project root on **Server 2**, prepare its own files:
+
+```sh
+cp apps/task-api/.env.example apps/task-api/.env
+cp infrastructure/docker-compose/server-2.env.example infrastructure/docker-compose/server-2.env
+```
+
+Server 2 commands:
+
+```sh
+docker compose --env-file infrastructure/docker-compose/server-2.env -f infrastructure/docker-compose/server-2.yml build
+docker compose --env-file infrastructure/docker-compose/server-2.env -f infrastructure/docker-compose/server-2.yml up -d
+docker compose --env-file infrastructure/docker-compose/server-2.env -f infrastructure/docker-compose/server-2.yml ps
+docker compose --env-file infrastructure/docker-compose/server-2.env -f infrastructure/docker-compose/server-2.yml logs -f --tail=100
+curl -f http://localhost:3002/health
+docker compose --env-file infrastructure/docker-compose/server-2.env -f infrastructure/docker-compose/server-2.yml stop
+```
+
+The default public URLs are `http://<server-1-address>:80` for Student API
+(through Nginx) and `http://<server-2-address>:3002` for Task API. Change the
+published ports or bind addresses in the corresponding `.env` file. The
+application `.env` files provide local defaults; Compose overrides `PORT` and
+`MONGODB_URI` so each container connects to its own MongoDB over Docker DNS.
+MongoDB has no host port mapping in either stack.
+
+### Operations
+
+Use the matching Compose command above on the host you want to manage. For
+example, inspect a stack's containers and detailed API health:
+
+```sh
+docker compose --env-file infrastructure/docker-compose/server-1.env -f infrastructure/docker-compose/server-1.yml ps --all
+docker inspect "$(docker compose --env-file infrastructure/docker-compose/server-1.env -f infrastructure/docker-compose/server-1.yml ps -q student-api)"
+docker inspect --format '{{.Name}}: {{.State.Health.Status}}' "$(docker compose --env-file infrastructure/docker-compose/server-1.env -f infrastructure/docker-compose/server-1.yml ps -q student-mongodb)"
+docker stats $(docker compose --env-file infrastructure/docker-compose/server-1.env -f infrastructure/docker-compose/server-1.yml ps -q)
+```
+
+Use the Server 2 file names and `task-api` / `task-mongodb` service names to
+run the same inspection commands there. `docker compose stop` stops containers
+without removing them. `docker compose down` removes the containers and
+networks but keeps MongoDB data volumes; do not add `--volumes` unless you
+intend to delete that data.
+
+These files prepare Docker deployment only. They do not create EC2 instances,
+configure AWS security groups, or set up CI/CD. Restrict inbound ports in the
+cloud firewall when you configure AWS.
 
 ## Run locally with Node.js
 
-Start each Compose stack's MongoDB service in a terminal:
-
-```powershell
-docker compose -f infrastructure\docker-compose\server-1.yml up -d student-mongodb
-docker compose -f infrastructure\docker-compose\server-2.yml up -d task-mongodb
-```
-
-In another terminal, copy that app's `.env.example` to `.env`, install its
-dependencies, and run it. For example:
+For local development outside Compose, point the app's `MONGODB_URI` at a
+local MongoDB instance (or add a temporary development-only MongoDB port
+mapping). Then copy the app's `.env.example` to `.env`, install dependencies,
+and run it:
 
 ```powershell
 cd apps\student-api
@@ -121,5 +170,4 @@ npm test
 
 Run the same commands from `apps\task-api` to test the Task API.
 
-No frontend, cloud infrastructure, reverse proxy, monitoring stack, or CI/CD
-pipeline is included.
+No frontend, AWS resources, or CI/CD pipeline is included.

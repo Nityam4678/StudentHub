@@ -4,28 +4,68 @@ services:
   student-api:
     build:
       context: ../../apps/student-api
+    env_file:
+      - ../../apps/student-api/.env
     environment:
       PORT: 3000
       MONGODB_URI: mongodb://student-mongodb:27017/studenthub_students
-    ports:
-      - "${STUDENT_API_PORT:-3001}:3000"
+    expose:
+      - "3000"
+    networks:
+      - student-data
+      - student-proxy
     depends_on:
       student-mongodb:
         condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/health').then((response) => { if (!response.ok) process.exit(1); }).catch(() => process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "${STUDENT_API_BIND_ADDRESS:-0.0.0.0}:${STUDENT_API_PORT:-80}:80"
+    volumes:
+      - ../nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    networks:
+      - student-proxy
+    depends_on:
+      student-api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
     restart: unless-stopped
 
   student-mongodb:
-    image: mongo:7
-    ports:
-      - "${STUDENT_MONGODB_PORT:-27017}:27017"
+    image: mongo:8.0
     volumes:
       - student-mongo-data:/data/db
+    networks:
+      - student-data
     healthcheck:
       test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
-      interval: 5s
-      timeout: 3s
+      interval: 10s
+      timeout: 5s
       retries: 10
+      start_period: 20s
     restart: unless-stopped
 
 volumes:
   student-mongo-data:
+
+networks:
+  student-data:
+    internal: true
+  student-proxy:

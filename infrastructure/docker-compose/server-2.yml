@@ -4,28 +4,49 @@ services:
   task-api:
     build:
       context: ../../apps/task-api
+    env_file:
+      - ../../apps/task-api/.env
     environment:
       PORT: 3000
       MONGODB_URI: mongodb://task-mongodb:27017/studenthub_tasks
     ports:
-      - "${TASK_API_PORT:-3002}:3000"
+      - "${TASK_API_BIND_ADDRESS:-0.0.0.0}:${TASK_API_PORT:-3002}:3000"
+    networks:
+      - task-data
+      - task-ingress
     depends_on:
       task-mongodb:
         condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/health').then((response) => { if (!response.ok) process.exit(1); }).catch(() => process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
     restart: unless-stopped
 
   task-mongodb:
-    image: mongo:7
-    ports:
-      - "${TASK_MONGODB_PORT:-27018}:27017"
+    image: mongo:8.0
     volumes:
       - task-mongo-data:/data/db
+    networks:
+      - task-data
     healthcheck:
       test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
-      interval: 5s
-      timeout: 3s
+      interval: 10s
+      timeout: 5s
       retries: 10
+      start_period: 20s
     restart: unless-stopped
 
 volumes:
   task-mongo-data:
+
+networks:
+  task-data:
+    internal: true
+  task-ingress:
