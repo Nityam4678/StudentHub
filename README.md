@@ -44,6 +44,7 @@ StudentHub/
 │   ├── aws-ec2-deployment.md
 │   ├── github-actions-cicd.md
 │   ├── monitoring.md
+│   ├── troubleshooting-simulation.md
 │   └── monitoring-report-template.md
 ├── scripts/
 │   ├── deploy-ghcr-image.sh
@@ -90,6 +91,43 @@ Grafana access on Server 1, host/container metrics from both instances, and
 bounded independent k6 tests. Use
 [docs/monitoring-report-template.md](./docs/monitoring-report-template.md) to
 record the results.
+
+## Troubleshooting and rollback
+
+The [two-server troubleshooting simulation](./docs/troubleshooting-simulation.md)
+covers four practical drills: an incorrect Server 1 Student entry-port
+mapping, Task API-to-MongoDB connectivity on Server 2, Nginx-to-Task API
+private networking, and GitHub Actions SSH configuration. Each drill
+documents symptoms, diagnostic commands, root cause, repair, verification,
+and prevention.
+
+Run fault reproduction only in an isolated staging copy with dummy data; do
+not inject faults into production. The runbook's repair and verification
+commands are scoped to one service and do not remove database volumes.
+
+| Drill | First checks | Repair direction |
+| --- | --- | --- |
+| Student entry port (Server 1) | Compose `port nginx 80`, `ps`, Nginx logs, and local `/health` | Restore `STUDENT_API_PORT=80`; recreate only Nginx |
+| Task API to MongoDB (Server 2) | Compose `ps`, API/database logs, Task API health | Restore `mongodb://task-mongodb:27017/studenthub_tasks`; recreate only Task API |
+| Nginx to Task API (both) | Nginx logs, Server 1 private-IP route, Server 2 `:3002` health and security group | Correct Server 1's Task private IP and/or the private-only Server 2 ingress rule |
+| GitHub Actions SSH | Failed workflow step, exact host/user, key and verified known-host entries | Correct test repository SSH secrets; retain strict host-key checking |
+
+Rollback is independent by application. On **Server 1**, enter the token
+without echoing it and run:
+
+```sh
+read -rsp 'GHCR read token: ' GHCR_PULL_TOKEN; printf '\n'
+printf '%s\n' "$GHCR_PULL_TOKEN" | bash ~/studenthub/scripts/deploy-ghcr-image.sh student rollback '<GHCR_PULL_USERNAME>'
+unset GHCR_PULL_TOKEN
+curl -fsS http://127.0.0.1/health
+```
+
+On **Server 2**, use `task rollback` instead and verify
+`http://<SERVER_2_PRIVATE_IP>:3002/health`. These commands restore the previous
+immutable SHA-tagged GHCR image recorded for that application, verify health,
+and leave the other API, host, and database volumes untouched. Keep the prior
+image/tag available; do not prune it. The linked runbook has complete
+diagnostics and post-rollback checks.
 
 ## Run locally with Node.js
 
