@@ -15,3 +15,4 @@ start().catch((error) => {
   console.error('Failed to start Student API:', error);
   process.exitCode = 1;
 });
+
