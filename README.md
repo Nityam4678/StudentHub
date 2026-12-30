@@ -42,6 +42,7 @@ StudentHub/
 │       └── server-2.env.example
 ├── docs/
 │   ├── aws-ec2-deployment.md
+│   ├── five-applications-two-server-architecture.md
 │   ├── github-actions-cicd.md
 │   ├── monitoring.md
 │   ├── troubleshooting-simulation.md
@@ -53,6 +54,8 @@ StudentHub/
 │       ├── student-api.js
 │       └── task-api.js
 ├── .github/
+│   ├── modernize/
+│   │   └── assessment/engines/facts/architecture-diagram.md
 │   └── workflows/
 │       └── deploy.yml
 ├── .gitignore
@@ -91,6 +94,13 @@ Grafana access on Server 1, host/container metrics from both instances, and
 bounded independent k6 tests. Use
 [docs/monitoring-report-template.md](./docs/monitoring-report-template.md) to
 record the results.
+
+The [five-application architecture proposal](./docs/five-applications-two-server-architecture.md)
+describes the planned distribution, routing, security, sizing, backup,
+recovery, and future scaling. It is planning documentation only: the Employee,
+Inventory, and URL Shortener APIs have not been implemented.
+The [current two-API architecture diagrams](./.github/modernize/assessment/engines/facts/architecture-diagram.md)
+document the implementation that exists today.
 
 ## Troubleshooting and rollback
 
