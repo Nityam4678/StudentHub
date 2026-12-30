@@ -3,6 +3,7 @@ node_modules/
 apps/*/.env
 infrastructure/docker-compose/*.env
 .deploy-state/
+k6-results/
 *.pem
 *.ppk
 *.key

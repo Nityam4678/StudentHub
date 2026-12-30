@@ -14,7 +14,9 @@ AWS API; it connects to the already-provisioned hosts over SSH.
    default `ec2-user` supports this.
 2. The Compose files must be the current versions from this repository. They
    accept `STUDENT_API_IMAGE` or `TASK_API_IMAGE` as an override while keeping
-   a `:local` default for manual builds.
+   a `:local` default for manual builds. Server 1's environment file must also
+   include `SERVER_1_PRIVATE_IP` and a generated `GRAFANA_ADMIN_PASSWORD`;
+   follow the [monitoring setup](./monitoring.md) to configure these.
 3. Configure the repository secrets below. The private GHCR packages must be
    readable by the pull token. The workflow sends the rollout script to the
    host on each deployment.

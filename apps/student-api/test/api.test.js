@@ -43,6 +43,25 @@ test('health endpoint returns 503 when the database is unavailable', async () =>
   assert.equal(response.body.success, false);
 });
 
+test('metrics endpoint exports bounded HTTP counts and latency', async () => {
+  let connected = true;
+  const app = createApp({
+    Student: makeStudentModel(),
+    isDatabaseConnected: () => connected
+  });
+  await request(app).get('/health');
+  connected = false;
+  await request(app).get('/health');
+  const response = await request(app).get('/metrics');
+
+  assert.equal(response.status, 200);
+  assert.match(response.text, /# TYPE http_requests_total counter/);
+  assert.match(response.text, /http_requests_total\{[^}]*route="\/health"[^}]*status_code="200"[^}]*\} [1-9]/);
+  assert.match(response.text, /http_requests_total\{[^}]*route="\/health"[^}]*status_code="503"[^}]*\} [1-9]/);
+  assert.match(response.text, /http_request_duration_seconds_count\{[^}]*route="\/health"/);
+  assert.doesNotMatch(response.text, /route="\/metrics"/);
+});
+
 test('students can be created, retrieved, updated, and deleted', async () => {
   const app = createApp({ Student: makeStudentModel() });
   const created = await request(app).post('/api/students').send({

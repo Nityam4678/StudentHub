@@ -16,6 +16,7 @@ StudentHub/
 │   │   │   ├── routes/
 │   │   │   ├── app.js
 │   │   │   ├── config.js
+│   │   │   ├── metrics.js
 │   │   │   └── server.js
 │   │   ├── test/
 │   │   ├── .env.example
@@ -28,6 +29,12 @@ StudentHub/
 ├── infrastructure/
 │   ├── nginx/
 │   │   └── nginx.conf
+│   ├── monitoring/
+│   │   ├── prometheus.yml
+│   │   ├── grafana/
+│   │       ├── dashboards/
+│   │       └── provisioning/
+│   │   └── systemd/
 │   └── docker-compose/
 │       ├── server-1.yml
 │       ├── server-1.env.example
@@ -35,9 +42,15 @@ StudentHub/
 │       └── server-2.env.example
 ├── docs/
 │   ├── aws-ec2-deployment.md
-│   └── github-actions-cicd.md
+│   ├── github-actions-cicd.md
+│   ├── monitoring.md
+│   └── monitoring-report-template.md
 ├── scripts/
-│   └── deploy-ghcr-image.sh
+│   ├── deploy-ghcr-image.sh
+│   ├── export-container-health.sh
+│   └── k6/
+│       ├── student-api.js
+│       └── task-api.js
 ├── .github/
 │   └── workflows/
 │       └── deploy.yml
@@ -47,9 +60,10 @@ StudentHub/
 
 For each application, `src/models` defines its MongoDB schema, `src/routes`
 implements CRUD endpoints, `src/middleware` handles asynchronous errors and
-formats failures, `src/app.js` assembles the HTTP app, and `src/server.js`
-connects MongoDB before listening. `src/config.js` reads the app's local
-environment. `test/api.test.js` checks health and CRUD behavior using a small
+formats failures, `src/metrics.js` exports bounded Prometheus HTTP metrics,
+`src/app.js` assembles the HTTP app, and `src/server.js` connects MongoDB
+before listening. `src/config.js` reads the app's local environment.
+`test/api.test.js` checks health, metrics, and CRUD behavior using a small
 in-memory model; no MongoDB is needed to run tests. The Dockerfile and
 `.dockerignore` define that app's container, while the package files hold its
 own dependencies and reproducible lockfile.
@@ -71,12 +85,18 @@ publishes separate SHA-tagged GHCR images, and deploys only the changed app.
 See [docs/github-actions-cicd.md](./docs/github-actions-cicd.md) for required
 repository secrets, rollout behavior, and independent rollback commands.
 
+The [monitoring guide](./docs/monitoring.md) configures private Prometheus and
+Grafana access on Server 1, host/container metrics from both instances, and
+bounded independent k6 tests. Use
+[docs/monitoring-report-template.md](./docs/monitoring-report-template.md) to
+record the results.
+
 ## Run locally with Node.js
 
-For local development outside Compose, point the app's `MONGODB_URI` at a
-local MongoDB instance (or add a temporary development-only MongoDB port
-mapping). Then copy the app's `.env.example` to `.env`, install dependencies,
-and run it:
+For local development outside Compose, use Node.js `^22`, `^24`, or `>=26`,
+point the app's `MONGODB_URI` at a local MongoDB instance (or add a temporary
+development-only MongoDB port mapping). Then copy the app's `.env.example` to
+`.env`, install dependencies, and run it:
 
 ```powershell
 cd apps\student-api
@@ -112,6 +132,8 @@ Students require `name`, `email`, and `course`; `age` is optional. Tasks require
 
 Error responses use `{ "success": false, "message": "..." }`. The health
 endpoint returns HTTP 503 when the app cannot reach its MongoDB.
+Each API also exposes a private `/metrics` endpoint for Prometheus; the
+public Nginx routes do not forward that path.
 
 ## Tests
 

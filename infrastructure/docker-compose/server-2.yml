@@ -44,6 +44,29 @@ services:
       start_period: 20s
     restart: unless-stopped
 
+  node-exporter:
+    image: prom/node-exporter:v1.13.1
+    network_mode: host
+    pid: host
+    command:
+      - --path.rootfs=/host
+      - --path.procfs=/host/proc
+      - --path.sysfs=/host/sys
+      - --collector.textfile.directory=/textfile
+      - --web.listen-address=${TASK_API_BIND_ADDRESS:?Set TASK_API_BIND_ADDRESS in server-2.env}:9100
+    volumes:
+      - /:/host:ro,rslave
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /var/lib/node_exporter/textfile_collector:/textfile:ro
+    read_only: true
+    user: "65534:65534"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
 volumes:
   task-mongo-data:
 

@@ -2,6 +2,7 @@ const express = require('express');
 const mongoose = require('mongoose');
 const createTaskRouter = require('./routes/taskRoutes');
 const errorHandler = require('./middleware/errorHandler');
+const { metricsHandler, requestMetrics } = require('./metrics');
 
 function createApp({
   Task = require('./models/Task'),
@@ -9,6 +10,7 @@ function createApp({
 } = {}) {
   const app = express();
 
+  app.use(requestMetrics);
   app.use(express.json());
 
   app.get('/health', (req, res) => {
@@ -21,6 +23,7 @@ function createApp({
     });
   });
 
+  app.get('/metrics', metricsHandler);
   app.use('/api/tasks', createTaskRouter(Task));
   app.use((req, res, next) => {
     const error = new Error('Route not found');

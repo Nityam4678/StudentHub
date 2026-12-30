@@ -38,14 +38,17 @@ public IPv4 address of your current computer and `/32` (or use the console's
 | --- | --- | --- |
 | `studenthub-server-1-sg` | TCP 22 (SSH) | `<YOUR_PUBLIC_IP>/32` |
 | `studenthub-server-1-sg` | TCP 80 (HTTP) | `0.0.0.0/0` for a public demo, or a narrower approved client CIDR |
+| `studenthub-server-1-sg` | TCP 9100 (Node Exporter) | `studenthub-server-1-sg` security-group ID |
 | `studenthub-server-2-sg` | TCP 22 (SSH) | `<YOUR_PUBLIC_IP>/32` |
 | `studenthub-server-2-sg` | TCP 3002 (Task API) | `studenthub-server-1-sg` security-group ID |
+| `studenthub-server-2-sg` | TCP 9100 (Node Exporter) | `studenthub-server-1-sg` security-group ID |
 
 Keep the default outbound rule while installing packages and pulling images.
 If you later restrict egress, allow Server 1 to reach Server 2 on TCP 3002.
 Do **not** add inbound rules for TCP 27017, 3000, or public TCP 3002. The
 Server 2 rule uses the Server 1 security group as its source; both groups must
-be in the same VPC. No MongoDB port is published by Compose.
+be in the same VPC. TCP 9100 is for Prometheus on Server 1 only and must not
+be opened to the public internet. No MongoDB port is published by Compose.
 
 Only add TCP 443 to Server 1 when an approved hostname and HTTPS setup are
 ready. Never use `0.0.0.0/0` as the SSH source.
@@ -161,7 +164,7 @@ start the stack:
 
 ```sh
 sudo docker compose --env-file infrastructure/docker-compose/server-2.env -f infrastructure/docker-compose/server-2.yml config
-sudo docker compose --env-file infrastructure/docker-compose/server-2.env -f infrastructure/docker-compose/server-2.yml up -d --build
+sudo docker compose --env-file infrastructure/docker-compose/server-2.env -f infrastructure/docker-compose/server-2.yml up -d --build task-api
 sudo docker compose --env-file infrastructure/docker-compose/server-2.env -f infrastructure/docker-compose/server-2.yml ps
 curl -f http://<SERVER_2_PRIVATE_IP>:3002/health
 ```
@@ -181,16 +184,19 @@ cp infrastructure/docker-compose/server-1.env.example infrastructure/docker-comp
 vi infrastructure/docker-compose/server-1.env
 ```
 
-Set `TASK_API_PRIVATE_IP` in `server-1.env` to Server 2's private IPv4. Keep
-`STUDENT_API_BIND_ADDRESS=0.0.0.0` and `STUDENT_API_PORT=80`. Compose adds a
-private-IP host entry named `task-api` inside Nginx; Nginx forwards `/tasks`
-over the VPC to `http://<SERVER_2_PRIVATE_IP>:3002` and rewrites it to the
-Task API's `/api/tasks` route. `/students` is rewritten to the local Student
-API's `/api/students` route.
+Set `SERVER_1_PRIVATE_IP` to Server 1's private IPv4 and `TASK_API_PRIVATE_IP`
+to Server 2's private IPv4. Keep `STUDENT_API_BIND_ADDRESS=0.0.0.0` and
+`STUDENT_API_PORT=80`. Replace the sample `GRAFANA_ADMIN_PASSWORD` value with
+a generated secret before running Compose; see
+[the monitoring guide](./monitoring.md). Compose adds a private-IP host entry
+named `task-api` inside Nginx; Nginx forwards `/tasks` over the VPC to
+`http://<SERVER_2_PRIVATE_IP>:3002` and rewrites it to the Task API's
+`/api/tasks` route. `/students` is rewritten to the local Student API's
+`/api/students` route.
 
 ```sh
 sudo docker compose --env-file infrastructure/docker-compose/server-1.env -f infrastructure/docker-compose/server-1.yml config
-sudo docker compose --env-file infrastructure/docker-compose/server-1.env -f infrastructure/docker-compose/server-1.yml up -d --build
+sudo docker compose --env-file infrastructure/docker-compose/server-1.env -f infrastructure/docker-compose/server-1.yml up -d --build student-api nginx
 sudo docker compose --env-file infrastructure/docker-compose/server-1.env -f infrastructure/docker-compose/server-1.yml ps
 curl -f http://localhost/health
 curl -f http://<SERVER_2_PRIVATE_IP>:3002/health

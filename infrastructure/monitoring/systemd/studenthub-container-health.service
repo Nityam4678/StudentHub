@@ -1,0 +1,10 @@
+[Unit]
+Description=Export Docker container health metrics for StudentHub
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/default/studenthub-container-health
+Environment=CONTAINER_HEALTH_METRICS_FILE=/var/lib/node_exporter/textfile_collector/container_health.prom
+ExecStart=/usr/local/sbin/studenthub-container-health
